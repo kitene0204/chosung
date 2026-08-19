@@ -470,6 +470,18 @@ export default function App() {
     setGameStatus('settings');
   };
 
+  // Return to Home Screen (Teacher Settings / Host View)
+  const handleGoHome = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    botTimersRef.current.forEach((t) => clearTimeout(t));
+    if (typeof window !== 'undefined' && window.history) {
+      window.history.pushState({}, '', window.location.pathname);
+    }
+    setGameStatus('settings');
+    setViewMode('host');
+    setHasStudentJoined(false);
+  };
+
   // Sound Mute Toggle
   const toggleMute = () => {
     const next = !isMuted;
@@ -484,14 +496,19 @@ export default function App() {
       {/* Top Main Navigation Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          {/* Logo & Custom App Branding */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-black text-lg flex items-center justify-center shadow-md shadow-indigo-500/20">
+          {/* Logo & Custom App Branding (Clickable Home Button) */}
+          <button
+            type="button"
+            onClick={handleGoHome}
+            title="홈 화면(문제 설정)으로 이동"
+            className="flex items-center gap-2.5 text-left group hover:opacity-90 transition-all cursor-pointer bg-transparent border-0 p-0"
+          >
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-black text-lg flex items-center justify-center shadow-md shadow-indigo-500/20 group-hover:scale-105 group-hover:shadow-indigo-500/40 transition-all">
               팡!
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <h1 className="font-black text-base sm:text-lg text-slate-900 tracking-tight">
+                <h1 className="font-black text-base sm:text-lg text-slate-900 tracking-tight group-hover:text-indigo-600 transition-colors">
                   초성 팡팡
                 </h1>
                 <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-indigo-100 text-indigo-700">
@@ -502,7 +519,7 @@ export default function App() {
                 실시간 맞춤형 AI 초성 퀴즈 배틀
               </p>
             </div>
-          </div>
+          </button>
 
           {/* View Mode Switcher (Host / Student / Dual Simulator) */}
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
