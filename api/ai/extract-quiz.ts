@@ -63,7 +63,7 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const { topic, textContent, youtubeUrl, targetCount = 10, difficulty = "normal", schoolGrade = "초등 3~6학년" } = req.body || {};
+    const { topic, textContent, youtubeUrl, pdfBase64, targetCount = 10, difficulty = "normal", schoolGrade = "초등 3~6학년" } = req.body || {};
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -83,26 +83,37 @@ export default async function handler(req: any, res: any) {
     if (topic) {
       promptContext += `\n[학습 주제/영상 제목]: ${topic}`;
     }
-    if (textContent) {
+    if (textContent && !textContent.includes('(Gemini AI가 PDF 원본 문서를 직접 분석합니다)')) {
       promptContext += `\n[학습 자료/자막/내용]: ${textContent}`;
     }
 
     const prompt = `당신은 한국 교육 전문 교사이자 초성 퀴즈 제작 전문가입니다.
-다음 주제, 학습 자료 또는 유튜브 영상 정보를 분석하여 초등학생/중학생/학습자가 즐겁게 맞출 수 있는 핵심 명사/키워드 ${targetCount}개를 추출하고 초성 퀴즈 세트를 생성해주세요.
+다음 첨부된 PDF 문서, 주제, 학습 자료 또는 유튜브 영상 정보를 분석하여 초등학생/중학생/학습자가 즐겁게 맞출 수 있는 핵심 명사/키워드 ${targetCount}개를 추출하고 초성 퀴즈 세트를 생성해주세요.
 
 ${promptContext}
 난이도: ${difficulty} (쉬움/보통/어려움)
 대상 연령: ${schoolGrade}
 
 [요구사항]:
-1. 유튜브 영상이나 교재의 핵심 내용 및 주요 키워드를 골고루 다루는 생동감 있고 멋진 퀴즈 제목 (예: "3학년 2반 사회 복습 퀴즈", "도전! 동물 & 자연 박사", "우주 탐험대 초성 팡팡")을 정해주세요.
+1. 유튜브 영상이나 교재/PDF의 핵심 내용 및 주요 키워드를 골고루 다루는 생동감 있고 멋진 퀴즈 제목 (예: "3학년 2반 사회 복습 퀴즈", "도전! 동물 & 자연 박사", "우주 탐험대 초성 팡팡")을 정해주세요.
 2. 각 단어는 2~5글자의 명확하고 재미있는 한국어 단어여야 합니다.
 3. 각 문제마다 학생의 이해를 돕는 직관적이고 친절한 힌트 문장(1~2문장)을 작성해주세요.
 4. 각 문제에 어울리는 시각적 아이콘/이모지와 대표 카테고리를 작성해주세요.`;
 
+    const contentsPayload: any[] = [];
+    if (pdfBase64) {
+      contentsPayload.push({
+        inlineData: {
+          mimeType: "application/pdf",
+          data: pdfBase64,
+        },
+      });
+    }
+    contentsPayload.push(prompt);
+
     const response = await ai.models.generateContent({
       model: "gemini-3.7-flash",
-      contents: prompt,
+      contents: contentsPayload,
       config: {
         responseMimeType: "application/json",
         responseSchema: {

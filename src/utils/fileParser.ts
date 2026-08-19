@@ -1,8 +1,26 @@
 import * as pdfjsLib from 'pdfjs-dist';
+// Import worker directly via Vite's bundled worker URL
+import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-// Configure pdfjs worker to use cdn for reliable bundle-free execution in Vite
 if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || '3.11.174'}/pdf.worker.min.js`;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker || `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+}
+
+/**
+ * Convert a File object to Base64 string
+ */
+export async function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = reader.result as string;
+      // remove data:*/*;base64, prefix
+      const base64 = res.includes(',') ? res.split(',')[1] : res;
+      resolve(base64);
+    };
+    reader.onerror = (e) => reject(e);
+    reader.readAsDataURL(file);
+  });
 }
 
 /**
@@ -13,14 +31,14 @@ export async function extractTextFromPDF(file: File): Promise<string> {
     const arrayBuffer = await file.arrayBuffer();
     const loadingTask = pdfjsLib.getDocument({
       data: arrayBuffer,
-      cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+      cMapUrl: `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/cmaps/`,
       cMapPacked: true,
     });
 
     const pdf = await loadingTask.promise;
     let fullText = '';
 
-    const maxPages = Math.min(pdf.numPages, 15); // Extract up to first 15 pages
+    const maxPages = Math.min(pdf.numPages, 20); // Extract up to 20 pages
     for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
       const textContent = await page.getTextContent();
@@ -33,25 +51,37 @@ export async function extractTextFromPDF(file: File): Promise<string> {
       }
     }
 
-    if (!fullText.trim()) {
-      throw new Error('PDF에서 텍스트를 추출할 수 없습니다. (스캔된 이미지 전용 PDF일 수 있습니다)');
-    }
-
     return fullText.trim();
   } catch (err: any) {
-    console.error('PDF extraction failed:', err);
-    throw new Error(err.message || 'PDF 파일을 읽는 중 오류가 발생했습니다.');
+    console.warn('Local PDF extraction warning:', err);
+    throw err;
   }
 }
 
 /**
  * Universal file text extractor supporting PDF, TXT, MD, JSON, CSV
  */
-export async function extractTextFromFile(file: File): Promise<string> {
+export async function extractTextFromFile(file: File): Promise<{ text: string; base64?: string; isPdf?: boolean }> {
   const fileName = file.name.toLowerCase();
+  const isPdf = fileName.endsWith('.pdf') || file.type === 'application/pdf';
 
-  if (fileName.endsWith('.pdf') || file.type === 'application/pdf') {
-    return await extractTextFromPDF(file);
+  if (isPdf) {
+    try {
+      const text = await extractTextFromPDF(file);
+      if (text && text.trim().length > 10) {
+        return { text: text.trim(), isPdf: true };
+      }
+    } catch (e) {
+      console.warn('PDF.js parse failed, falling back to Gemini native PDF upload...', e);
+    }
+
+    // Fallback: Return base64 for direct multimodal Gemini analysis
+    const base64 = await fileToBase64(file);
+    return {
+      text: `[PDF 문서 첨부: ${file.name}] (Gemini AI가 PDF 원본 문서를 직접 분석합니다)`,
+      base64,
+      isPdf: true,
+    };
   }
 
   // Plain text / markdown / json / csv
@@ -60,7 +90,7 @@ export async function extractTextFromFile(file: File): Promise<string> {
     reader.onload = (event) => {
       const content = event.target?.result as string;
       if (content) {
-        resolve(content);
+        resolve({ text: content, isPdf: false });
       } else {
         reject(new Error('파일이 비어있습니다.'));
       }

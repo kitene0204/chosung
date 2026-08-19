@@ -63,6 +63,7 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
   const [isExtracting, setIsExtracting] = useState(false);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
+  const [uploadedPdfBase64, setUploadedPdfBase64] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'custom' | 'ai' | 'presets'>('custom');
 
   // Handle YouTube URL input and auto-fetch metadata
@@ -114,8 +115,8 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
 
   // AI Quiz Generation Handler
   const handleExtractWithAI = async () => {
-    if (!aiTopic.trim() && !aiTextContent.trim() && !youtubeUrl.trim()) {
-      setAiMessage('주제, 학습 자료 내용 또는 유튜브 링크를 입력해주세요.');
+    if (!aiTopic.trim() && !aiTextContent.trim() && !youtubeUrl.trim() && !uploadedPdfBase64) {
+      setAiMessage('주제, 학습 자료 내용, PDF 파일 또는 유튜브 링크를 입력해주세요.');
       return;
     }
 
@@ -130,6 +131,7 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
           topic: aiTopic || youtubeMeta?.title || '',
           textContent: aiTextContent,
           youtubeUrl: youtubeUrl.trim(),
+          pdfBase64: uploadedPdfBase64 || undefined,
           targetCount: aiQuestionCount,
           difficulty: aiDifficulty,
           schoolGrade: theme.schoolGrade || '초등학교 3~6학년',
@@ -223,23 +225,28 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
     if (!file) return;
 
     setIsParsingFile(true);
-    setAiMessage(`📄 "${file.name}" 파일에서 텍스트를 추출하는 중입니다...`);
+    setAiMessage(`📄 "${file.name}" 파일을 분석하는 중입니다...`);
 
     try {
-      const content = await extractTextFromFile(file);
-      if (content && content.trim()) {
-        const sliced = content.slice(0, 10000); // Allow up to 10,000 characters for rich PDFs
-        setAiTextContent(sliced);
-        setAiMessage(`✅ "${file.name}" 파일에서 ${content.length.toLocaleString()}자의 텍스트를 성공적으로 추출했습니다!`);
+      const result = await extractTextFromFile(file);
+      if (result.base64) {
+        setUploadedPdfBase64(result.base64);
       } else {
-        setAiMessage(`⚠️ "${file.name}" 파일에 텍스트가 없습니다.`);
+        setUploadedPdfBase64(null);
+      }
+
+      if (result.text && result.text.trim()) {
+        const sliced = result.text.slice(0, 12000);
+        setAiTextContent(sliced);
+        setAiMessage(`✅ "${file.name}" 파일을 성공적으로 불러왔습니다! (${result.isPdf ? 'PDF 분석 완료' : '텍스트 추출'})`);
+      } else {
+        setAiMessage(`⚠️ "${file.name}" 파일 내용이 비어있습니다.`);
       }
     } catch (err: any) {
       console.error('File parsing error:', err);
       setAiMessage(`❌ 파일 읽기 실패: ${err.message || '텍스트를 추출하지 못했습니다.'}`);
     } finally {
       setIsParsingFile(false);
-      // Reset input value so same file can be re-selected if needed
       e.target.value = '';
     }
   };
