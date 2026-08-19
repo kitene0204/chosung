@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { THEME_CONFIGS, PRESET_QUIZZES } from '../data/presets';
 import { extractChosung } from '../utils/chosung';
+import { extractTextFromFile } from '../utils/fileParser';
 import { DynamicTitleBanner } from './DynamicTitleBanner';
 import {
   Sparkles,
@@ -27,6 +28,9 @@ import {
   Bot,
   AlertCircle,
   HelpCircle,
+  Video,
+  Link2,
+  ExternalLink,
 } from 'lucide-react';
 
 interface TeacherSettingsProps {
@@ -51,11 +55,52 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
   // AI extraction inputs
   const [aiTopic, setAiTopic] = useState('');
   const [aiTextContent, setAiTextContent] = useState('');
+  const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [youtubeMeta, setYoutubeMeta] = useState<{ title: string; author_name?: string; thumbnail_url?: string } | null>(null);
+  const [isLoadingYoutube, setIsLoadingYoutube] = useState(false);
   const [aiQuestionCount, setAiQuestionCount] = useState(8);
   const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'normal' | 'hard'>('normal');
   const [isExtracting, setIsExtracting] = useState(false);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
   const [activeTab, setActiveTab] = useState<'custom' | 'ai' | 'presets'>('custom');
+
+  // Handle YouTube URL input and auto-fetch metadata
+  const handleYoutubeUrlChange = async (url: string) => {
+    setYoutubeUrl(url);
+    const trimmed = url.trim();
+
+    if (
+      trimmed.includes('youtube.com/watch') ||
+      trimmed.includes('youtu.be/') ||
+      trimmed.includes('youtube.com/shorts/')
+    ) {
+      setIsLoadingYoutube(true);
+      try {
+        const oembedUrl = `https://noembed.com/embed?url=${encodeURIComponent(trimmed)}`;
+        const res = await fetch(oembedUrl);
+        const data = await res.json();
+
+        if (data && data.title) {
+          setYoutubeMeta({
+            title: data.title,
+            author_name: data.author_name,
+            thumbnail_url: data.thumbnail_url,
+          });
+          if (!aiTopic.trim()) {
+            setAiTopic(data.title);
+          }
+          setAiMessage(`🎬 유튜브 영상 "${data.title}" 정보를 성공적으로 가져왔습니다.`);
+        }
+      } catch (err) {
+        console.error('YouTube oembed fetch error:', err);
+      } finally {
+        setIsLoadingYoutube(false);
+      }
+    } else if (!trimmed) {
+      setYoutubeMeta(null);
+    }
+  };
 
   // Quick subject suggestions
   const quickTopics = [
@@ -69,8 +114,8 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
 
   // AI Quiz Generation Handler
   const handleExtractWithAI = async () => {
-    if (!aiTopic.trim() && !aiTextContent.trim()) {
-      setAiMessage('주제 또는 학습 자료 내용을 입력해주세요.');
+    if (!aiTopic.trim() && !aiTextContent.trim() && !youtubeUrl.trim()) {
+      setAiMessage('주제, 학습 자료 내용 또는 유튜브 링크를 입력해주세요.');
       return;
     }
 
@@ -82,8 +127,9 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topic: aiTopic,
+          topic: aiTopic || youtubeMeta?.title || '',
           textContent: aiTextContent,
+          youtubeUrl: youtubeUrl.trim(),
           targetCount: aiQuestionCount,
           difficulty: aiDifficulty,
           schoolGrade: theme.schoolGrade || '초등학교 3~6학년',
@@ -171,20 +217,31 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
     setActiveTab('custom');
   };
 
-  // Handle file text extraction (txt, markdown, json)
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle file text extraction (PDF, txt, markdown, json, csv)
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) {
-        setAiTextContent(content.slice(0, 4000));
-        setAiMessage(`📄 "${file.name}" 파일 내용을 불러왔습니다.`);
+    setIsParsingFile(true);
+    setAiMessage(`📄 "${file.name}" 파일에서 텍스트를 추출하는 중입니다...`);
+
+    try {
+      const content = await extractTextFromFile(file);
+      if (content && content.trim()) {
+        const sliced = content.slice(0, 10000); // Allow up to 10,000 characters for rich PDFs
+        setAiTextContent(sliced);
+        setAiMessage(`✅ "${file.name}" 파일에서 ${content.length.toLocaleString()}자의 텍스트를 성공적으로 추출했습니다!`);
+      } else {
+        setAiMessage(`⚠️ "${file.name}" 파일에 텍스트가 없습니다.`);
       }
-    };
-    reader.readAsText(file);
+    } catch (err: any) {
+      console.error('File parsing error:', err);
+      setAiMessage(`❌ 파일 읽기 실패: ${err.message || '텍스트를 추출하지 못했습니다.'}`);
+    } finally {
+      setIsParsingFile(false);
+      // Reset input value so same file can be re-selected if needed
+      e.target.value = '';
+    }
   };
 
   // Handle image hint upload
@@ -436,6 +493,71 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* YouTube Link Input */}
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Video className="w-3.5 h-3.5 text-rose-500" />
+                  유튜브(YouTube) 영상 링크 분석 (선택 사항)
+                </span>
+                <span className="text-[11px] text-slate-400 font-normal">
+                  수업 영상, 교육 클립, 다큐멘터리 링크 지원
+                </span>
+              </label>
+              <div className="relative">
+                <input
+                  id="input-youtube-url"
+                  type="url"
+                  value={youtubeUrl}
+                  onChange={(e) => handleYoutubeUrlChange(e.target.value)}
+                  placeholder="예: https://www.youtube.com/watch?v=... 또는 https://youtu.be/..."
+                  className="w-full px-3.5 py-2.5 pl-9 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-rose-400 text-sm shadow-xs"
+                />
+                <Link2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {isLoadingYoutube && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-rose-500 animate-pulse">
+                    영상 분석 중...
+                  </span>
+                )}
+              </div>
+
+              {/* YouTube Video Preview Card */}
+              {youtubeMeta && (
+                <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200 flex items-center gap-3 animate-fade-in">
+                  {youtubeMeta.thumbnail_url && (
+                    <img
+                      src={youtubeMeta.thumbnail_url}
+                      alt="유튜브 썸네일"
+                      className="w-20 h-14 object-cover rounded-lg border border-rose-200 shrink-0"
+                    />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[10px] font-bold text-rose-600 uppercase tracking-wider block">
+                      🎬 연결된 유튜브 영상
+                    </span>
+                    <p className="text-xs font-bold text-slate-900 truncate">
+                      {youtubeMeta.title}
+                    </p>
+                    {youtubeMeta.author_name && (
+                      <p className="text-[11px] text-slate-500">
+                        채널: {youtubeMeta.author_name}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYoutubeUrl('');
+                      setYoutubeMeta(null);
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-rose-600 px-2 py-1"
+                  >
+                    삭제
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* Topic Input */}
             <div className="space-y-1.5 md:col-span-2">
               <label className="block text-xs font-semibold text-slate-700">
@@ -458,13 +580,18 @@ export const TeacherSettings: React.FC<TeacherSettingsProps> = ({
                   <FileText className="w-3.5 h-3.5 text-indigo-500" />
                   교안/자료 텍스트 붙여넣기 또는 파일 업로드 (NotebookLM, PPT 등)
                 </label>
-                <label className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer flex items-center gap-1">
+                <label className={`text-xs font-semibold flex items-center gap-1 transition-colors ${
+                  isParsingFile
+                    ? 'text-amber-600 animate-pulse cursor-wait'
+                    : 'text-indigo-600 hover:text-indigo-700 cursor-pointer'
+                }`}>
                   <Upload className="w-3.5 h-3.5" />
-                  파일 불러오기 (.txt, .md)
+                  <span>{isParsingFile ? 'PDF 분석 중...' : '파일 불러오기 (PDF, TXT, MD)'}</span>
                   <input
                     type="file"
-                    accept=".txt,.md,.json"
+                    accept=".pdf,.txt,.md,.json,.csv,application/pdf"
                     onChange={handleFileUpload}
+                    disabled={isParsingFile}
                     className="hidden"
                   />
                 </label>
