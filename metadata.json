@@ -1,0 +1,6 @@
+{
+  "name": "초성 팡팡",
+  "description": "실시간 맞춤형 AI 초성 퀴즈 플랫폼 - 다이나믹 타이틀 커스텀, AI 단어 추출, 실시간 멀티플레이 랭킹 및 올림픽 시상대",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
