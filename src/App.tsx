@@ -68,6 +68,7 @@ export default function App() {
   // Players State
   const [players, setPlayers] = useState<Player[]>([]);
   const [currentStudentId, setCurrentStudentId] = useState<string>('');
+  const [hasStudentJoined, setHasStudentJoined] = useState<boolean>(false);
 
   // Active Question Clock & State
   const [timeRemaining, setTimeRemaining] = useState<number>(20);
@@ -79,6 +80,19 @@ export default function App() {
 
   const currentQuestion = questions[currentQuestionIndex] || questions[0];
   const currentStudent = players.find((p) => p.id === currentStudentId) || players[0];
+
+  // Auto-detect PIN parameter from URL (e.g. from QR code scan or invitation link)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      const pinParam = urlParams.get('pin');
+      if (pinParam && pinParam.trim()) {
+        setRoomPin(pinParam.trim());
+        setViewMode('student');
+        setGameStatus('student-join');
+      }
+    }
+  }, []);
 
   // Initialize bot players on lobby launch or settings change
   const initializePlayers = (botCount: number, studentNick?: string, studentAvatar?: string) => {
@@ -141,6 +155,7 @@ export default function App() {
     const newPin = generateRoomPin();
     setRoomPin(newPin);
     initializePlayers(roomSettings.botClassmatesCount);
+    setHasStudentJoined(false);
     setGameStatus('lobby');
   };
 
@@ -177,6 +192,7 @@ export default function App() {
 
   // Student Join Handler
   const handleStudentJoin = (nickname: string, avatar: string) => {
+    setHasStudentJoined(true);
     const existing = players.find((p) => !p.isBot && p.id === currentStudentId);
     if (existing) {
       setPlayers((prev) =>
@@ -676,6 +692,9 @@ export default function App() {
                         expectedPin={roomPin}
                         onJoin={handleStudentJoin}
                         onSwitchToHost={() => setViewMode('host')}
+                        initialJoined={hasStudentJoined}
+                        initialNickname={currentStudent?.nickname}
+                        initialAvatar={currentStudent?.avatar}
                       />
                     ) : gameStatus === 'question_active' ? (
                       <StudentPlay
@@ -797,6 +816,9 @@ export default function App() {
                 expectedPin={roomPin}
                 onJoin={handleStudentJoin}
                 onSwitchToHost={() => setViewMode('host')}
+                initialJoined={hasStudentJoined}
+                initialNickname={currentStudent?.nickname}
+                initialAvatar={currentStudent?.avatar}
               />
             ) : gameStatus === 'question_active' ? (
               <StudentPlay

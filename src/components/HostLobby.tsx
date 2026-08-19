@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import { Player, QuizCustomTheme, QuizQuestion } from '../types';
 import { THEME_CONFIGS } from '../data/presets';
 import { DynamicTitleBanner } from './DynamicTitleBanner';
@@ -40,11 +41,37 @@ export const HostLobby: React.FC<HostLobbyProps> = ({
   const [copied, setCopied] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [isMuted, setIsMuted] = useState(sounds.getMuted());
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   const themeConfig = THEME_CONFIGS[theme.themeColorId] || THEME_CONFIGS.indigo;
 
+  // Build the join URL containing PIN
+  const joinUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}${window.location.pathname}?pin=${roomPin}`
+    : `https://chosung-pangpang.app/?pin=${roomPin}`;
+
+  useEffect(() => {
+    QRCode.toDataURL(
+      joinUrl,
+      {
+        width: 320,
+        margin: 2,
+        color: {
+          dark: '#0f172a',
+          light: '#ffffff',
+        },
+        errorCorrectionLevel: 'M',
+      },
+      (err, url) => {
+        if (!err && url) {
+          setQrDataUrl(url);
+        }
+      }
+    );
+  }, [joinUrl, roomPin]);
+
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(`${window.location.origin}?pin=${roomPin}`);
+    navigator.clipboard.writeText(joinUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -243,12 +270,27 @@ export const HostLobby: React.FC<HostLobbyProps> = ({
               스마트폰 카메라로 스캔하세요
             </h3>
 
-            {/* Custom SVG QR Code Representation */}
-            <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 inline-block shadow-inner">
-              <div className="w-48 h-48 bg-white border-4 border-slate-900 rounded-xl p-3 flex flex-col items-center justify-center space-y-2">
-                <QrCode className="w-28 h-28 text-slate-900" />
-                <span className="font-mono font-black text-slate-900 text-sm tracking-widest">
-                  PIN: {roomPin}
+            {/* Real Scannable QR Code */}
+            <div className="p-4 rounded-3xl bg-slate-50 border border-slate-200 inline-block shadow-inner">
+              {qrDataUrl ? (
+                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
+                  <img
+                    src={qrDataUrl}
+                    alt={`실제 스캔 가능한 대기실 입장 QR 코드 (PIN: ${roomPin})`}
+                    className="w-56 h-56 rounded-xl mx-auto block object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-56 h-56 bg-white rounded-2xl border border-slate-200 flex flex-col items-center justify-center space-y-2">
+                  <QrCode className="w-12 h-12 text-slate-300 animate-pulse" />
+                  <span className="text-xs text-slate-400 font-bold">QR 코드 생성 중...</span>
+                </div>
+              )}
+
+              <div className="mt-3 py-2 px-4 rounded-xl bg-slate-900 text-white flex items-center justify-between shadow-xs">
+                <span className="text-xs font-semibold text-slate-300">입장 PIN 코드</span>
+                <span className="font-mono font-black text-amber-400 text-lg tracking-widest">
+                  {roomPin}
                 </span>
               </div>
             </div>
